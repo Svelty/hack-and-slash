@@ -76,20 +76,21 @@ fn update_hud(
             AttackButton::Heavy => "Queued: Heavy",
         })
         .unwrap_or("Queued: None");
-    let move_mode = if movement.forward_speed.abs() < 0.1
+    let move_mode = if movement.roll_timer > 0.0 {
+        if movement.roll_direction < 0.0 {
+            "Rolling Left"
+        } else {
+            "Rolling Right"
+        }
+    } else if movement.forward_speed.abs() < 0.1
         && movement.orbit_speed.abs() < 0.1
-        && movement.strafe_speed.abs() < 0.1
         && movement.turn_speed.abs() < 0.1
     {
         "Idle"
-    } else if movement.orbit_speed.abs() > 0.1 && movement.strafe_speed.abs() > 0.1 {
-        "Orbiting + Sidestepping"
     } else if movement.orbit_speed.abs() > 0.1 && movement.forward_speed.abs() > 0.1 {
         "Orbiting"
     } else if movement.orbit_speed.abs() > 0.1 {
         "Orbiting"
-    } else if movement.strafe_speed.abs() > 0.1 {
-        "Sidestepping"
     } else if movement.forward_speed < -0.1 {
         "Backpedaling"
     } else if movement.forward_speed > 0.1 {
@@ -111,7 +112,7 @@ fn update_hud(
     };
 
     text.0 = format!(
-        "Controls\nW close in  S pull back  A/D orbit  Q/E sidestep  LMB combo  RMB finisher  Esc menu\n\nCombat\nAttack: {combo_label}\n{queued}\nMode: {move_mode}\n\nTraining Dummy\n{dummy_status}\n\nFeedback\n{}",
+        "Controls\nW close in  S pull back  A/D orbit  Q/E roll  LMB combo  RMB finisher  Esc menu\n\nCombat\nAttack: {combo_label}\n{queued}\nMode: {move_mode}\n\nTraining Dummy\n{dummy_status}\n\nFeedback\n{}",
         if telemetry.last_event.is_empty() {
             "Awaiting input".to_string()
         } else {

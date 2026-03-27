@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::dummy::{apply_dummy_hit, DummyHitOutcome, DummyHurtbox, DummyState, TrainingDummy};
 use crate::level::{clamp_to_arena, CurrentArena};
-use crate::player::{Player, SwordBladeBase, SwordBladeTip};
+use crate::player::{MovementState, Player, SwordBladeBase, SwordBladeTip};
 use crate::AppState;
 
 pub struct CombatPlugin;
@@ -81,13 +81,13 @@ impl Default for AttackDefinitions {
         Self([
             AttackDefinition {
                 name: "Opening Slash",
-                duration: 0.72,
-                hit_start: 0.22,
-                hit_end: 0.39,
-                combo_start: 0.32,
-                combo_end: 0.58,
+                duration: 0.82,
+                hit_start: 0.30,
+                hit_end: 0.50,
+                combo_start: 0.44,
+                combo_end: 0.68,
                 damage: 22.0,
-                lunge_distance: 0.7,
+                lunge_distance: 0.88,
                 next_light: Some(1),
                 next_heavy: Some(2),
                 pose: AttackPoseProfile::Opener,
@@ -204,63 +204,63 @@ pub fn sample_attack_pose(combo: &ComboState, defs: &AttackDefinitions) -> Attac
             torso: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, -8.0), (0.55, 4.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -14.0), (0.58, 8.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, 24.0), (0.55, -18.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, 42.0), (0.58, -36.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, -14.0), (0.55, 10.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -24.0), (0.58, 18.0), (1.0, 0.0)],
                 ),
             ),
             head: quat_deg(
-                sample_curve(progress, &[(0.0, 0.0), (0.4, 4.0), (1.0, 0.0)]),
+                sample_curve(progress, &[(0.0, 0.0), (0.35, 6.0), (1.0, 0.0)]),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.25, -8.0), (0.6, 5.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -14.0), (0.58, 10.0), (1.0, 0.0)],
                 ),
                 0.0,
             ),
             left_upper_arm: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.25, -24.0), (0.6, -6.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.26, -30.0), (0.6, 14.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.25, -18.0), (0.6, 8.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.26, -24.0), (0.6, 16.0), (1.0, 0.0)],
                 ),
-                10.0,
+                18.0,
             ),
             left_lower_arm: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.25, -24.0), (0.6, -8.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.26, -34.0), (0.6, 10.0), (1.0, 0.0)],
                 ),
                 0.0,
                 0.0,
             ),
-            left_hand: quat_deg(0.0, 0.0, -8.0),
+            left_hand: quat_deg(0.0, 0.0, -16.0),
             right_upper_arm: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, 35.0), (0.55, -40.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, 58.0), (0.58, -68.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, 16.0), (0.55, -40.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, 30.0), (0.58, -58.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, -50.0), (0.55, 10.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -74.0), (0.58, 24.0), (1.0, 0.0)],
                 ),
             ),
             right_lower_arm: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, -28.0), (0.55, 65.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -46.0), (0.58, 84.0), (1.0, 0.0)],
                 ),
                 0.0,
                 0.0,
@@ -268,7 +268,7 @@ pub fn sample_attack_pose(combo: &ComboState, defs: &AttackDefinitions) -> Attac
             right_hand: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, -12.0), (0.55, 20.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -20.0), (0.58, 28.0), (1.0, 0.0)],
                 ),
                 0.0,
                 0.0,
@@ -276,15 +276,15 @@ pub fn sample_attack_pose(combo: &ComboState, defs: &AttackDefinitions) -> Attac
             weapon_socket: quat_deg(
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, 26.0), (0.55, -36.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, 54.0), (0.58, -82.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, 8.0), (0.55, -28.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, 20.0), (0.58, -56.0), (1.0, 0.0)],
                 ),
                 sample_curve(
                     progress,
-                    &[(0.0, 0.0), (0.2, -20.0), (0.55, 44.0), (1.0, 0.0)],
+                    &[(0.0, 0.0), (0.24, -34.0), (0.58, 78.0), (1.0, 0.0)],
                 ),
             ),
         },
@@ -459,11 +459,14 @@ fn handle_attack_input(
     mouse: Res<ButtonInput<MouseButton>>,
     defs: Res<AttackDefinitions>,
     mut telemetry: ResMut<CombatTelemetry>,
-    mut player_q: Query<&mut ComboState, With<Player>>,
+    mut player_q: Query<(&mut ComboState, &MovementState), With<Player>>,
 ) {
-    let Ok(mut combo) = player_q.single_mut() else {
+    let Ok((mut combo, movement)) = player_q.single_mut() else {
         return;
     };
+    if movement.roll_timer > 0.0 {
+        return;
+    }
 
     if mouse.just_pressed(MouseButton::Left) {
         handle_input_button(AttackButton::Light, &defs, &mut combo, &mut telemetry);

@@ -169,7 +169,7 @@ fn spawn_title(parent: &mut ChildSpawnerCommands) {
         },
     ));
     parent.spawn((
-        Text::new("Soft lock-on movement: W closes in, S pulls back, A/D orbit, Q/E sidestep, LMB chains, RMB finishes, Esc opens menu"),
+        Text::new("Soft lock-on movement: W closes in, S pulls back, A/D orbit, Q/E roll, LMB chains, RMB finishes, Esc opens menu"),
         TextFont {
             font_size: 16.0,
             ..default()

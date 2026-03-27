@@ -1,4 +1,4 @@
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
@@ -40,9 +40,11 @@ pub struct Player;
 pub struct MovementState {
     pub forward_speed: f32,
     pub orbit_speed: f32,
-    pub strafe_speed: f32,
     pub turn_speed: f32,
     pub stride_phase: f32,
+    pub roll_timer: f32,
+    pub roll_direction: f32,
+    pub roll_cooldown: f32,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,14 +81,15 @@ pub struct SwordBladeTip;
 const MAX_FORWARD_SPEED: f32 = 7.0;
 const MAX_BACKPEDAL_SPEED: f32 = 3.2;
 const MAX_ORBIT_SPEED: f32 = 5.4;
-const MAX_STRAFE_SPEED: f32 = 4.8;
 const MOVE_ACCEL: f32 = 26.0;
 const ORBIT_ACCEL: f32 = 30.0;
-const STRAFE_ACCEL: f32 = 32.0;
 const FACE_TURN_RATE: f32 = 12.5;
 const TURN_RESPONSE: f32 = 28.0;
 const MAX_VISUAL_TURN_SPEED: f32 = 8.5;
 const MAX_PLANAR_SPEED: f32 = 8.6;
+const ROLL_SPEED: f32 = 9.4;
+const ROLL_DURATION: f32 = 0.34;
+const ROLL_COOLDOWN: f32 = 0.22;
 
 pub fn reset_player_state(
     transform: &mut Transform,
@@ -99,9 +102,11 @@ pub fn reset_player_state(
     transform.look_at(flat_target, Vec3::Y);
     movement.forward_speed = 0.0;
     movement.orbit_speed = 0.0;
-    movement.strafe_speed = 0.0;
     movement.turn_speed = 0.0;
     movement.stride_phase = 0.0;
+    movement.roll_timer = 0.0;
+    movement.roll_direction = 0.0;
+    movement.roll_cooldown = 0.0;
 }
 
 fn setup_player(
@@ -370,74 +375,91 @@ fn player_movement(
         return;
     };
 
-    let attacking = crate::combat::player_is_attacking(combo);
-    let mut target_forward = 0.0;
-    let mut target_orbit = 0.0;
-    let mut target_strafe = 0.0;
+    let dt = time.delta_secs();
+    movement.roll_timer = (movement.roll_timer - dt).max(0.0);
+    movement.roll_cooldown = (movement.roll_cooldown - dt).max(0.0);
 
-    if !attacking {
-        if keyboard.pressed(KeyCode::KeyW) {
-            target_forward += MAX_FORWARD_SPEED;
-        }
-        if keyboard.pressed(KeyCode::KeyS) {
-            target_forward -= MAX_BACKPEDAL_SPEED;
-        }
-        if keyboard.pressed(KeyCode::KeyA) {
-            target_orbit -= MAX_ORBIT_SPEED;
-        }
-        if keyboard.pressed(KeyCode::KeyD) {
-            target_orbit += MAX_ORBIT_SPEED;
-        }
-        if keyboard.pressed(KeyCode::KeyQ) {
-            target_strafe -= MAX_STRAFE_SPEED;
-        }
-        if keyboard.pressed(KeyCode::KeyE) {
-            target_strafe += MAX_STRAFE_SPEED;
+    let attacking = crate::combat::player_is_attacking(combo);
+    let can_roll = !attacking && movement.roll_timer <= 0.0 && movement.roll_cooldown <= 0.0;
+    if can_roll {
+        if keyboard.just_pressed(KeyCode::KeyQ) {
+            start_roll(&mut movement, -1.0);
+        } else if keyboard.just_pressed(KeyCode::KeyE) {
+            start_roll(&mut movement, 1.0);
         }
     }
-
-    let dt = time.delta_secs();
-    movement.forward_speed = approach(movement.forward_speed, target_forward, MOVE_ACCEL * dt);
-    movement.orbit_speed = approach(movement.orbit_speed, target_orbit, ORBIT_ACCEL * dt);
-    movement.strafe_speed = approach(movement.strafe_speed, target_strafe, STRAFE_ACCEL * dt);
 
     let current_position = transform.translation;
     let current_forward = horizontal(transform.forward().as_vec3());
     let current_right = horizontal(transform.right().as_vec3());
     let target_position = nearest_target_position(current_position, &target_q);
-
-    let (planar_velocity, desired_facing) = if let Some(target_position) = target_position {
-        let radial = horizontal(target_position - current_position).normalize_or_zero();
-        let tangent = Vec3::new(-radial.z, 0.0, radial.x);
-        (
-            radial * movement.forward_speed
-                + tangent * movement.orbit_speed
-                + current_right * movement.strafe_speed,
-            if radial.length_squared() > 0.0 {
-                radial
-            } else {
-                current_forward
-            },
-        )
-    } else {
-        let forward = current_forward;
-        let right = current_right;
-        let planar_velocity = forward * movement.forward_speed
-            + right * (movement.orbit_speed + movement.strafe_speed);
-        let desired_facing = if planar_velocity.length_squared() > 0.01 {
-            planar_velocity.normalize_or_zero()
+    let desired_facing = if let Some(target_position) = target_position {
+        let radial = horizontal(target_position - current_position);
+        if radial.length_squared() > 0.0 {
+            radial.normalize_or_zero()
         } else {
             current_forward
-        };
-        (planar_velocity, desired_facing)
+        }
+    } else {
+        current_forward
     };
 
-    let planar_velocity = planar_velocity.clamp_length_max(MAX_PLANAR_SPEED);
+    let planar_velocity = if movement.roll_timer > 0.0 {
+        movement.forward_speed = approach(movement.forward_speed, 0.0, MOVE_ACCEL * 2.0 * dt);
+        movement.orbit_speed = approach(movement.orbit_speed, 0.0, ORBIT_ACCEL * 2.0 * dt);
+
+        let roll_progress = 1.0 - (movement.roll_timer / ROLL_DURATION).clamp(0.0, 1.0);
+        let roll_speed = ROLL_SPEED * ((roll_progress * PI).sin().max(0.22));
+        current_right * movement.roll_direction * roll_speed
+    } else {
+        let mut target_forward = 0.0;
+        let mut target_orbit = 0.0;
+
+        if !attacking {
+            if keyboard.pressed(KeyCode::KeyW) {
+                target_forward += MAX_FORWARD_SPEED;
+            }
+            if keyboard.pressed(KeyCode::KeyS) {
+                target_forward -= MAX_BACKPEDAL_SPEED;
+            }
+            if keyboard.pressed(KeyCode::KeyA) {
+                target_orbit -= MAX_ORBIT_SPEED;
+            }
+            if keyboard.pressed(KeyCode::KeyD) {
+                target_orbit += MAX_ORBIT_SPEED;
+            }
+        }
+
+        movement.forward_speed = approach(movement.forward_speed, target_forward, MOVE_ACCEL * dt);
+        movement.orbit_speed = approach(movement.orbit_speed, target_orbit, ORBIT_ACCEL * dt);
+
+        if let Some(target_position) = target_position {
+            let radial = horizontal(target_position - current_position).normalize_or_zero();
+            let tangent = Vec3::new(-radial.z, 0.0, radial.x);
+            radial * movement.forward_speed + tangent * movement.orbit_speed
+        } else {
+            let forward = current_forward;
+            let right = current_right;
+            let lateral_speed = movement.orbit_speed;
+            forward * movement.forward_speed + right * lateral_speed
+        }
+    };
+
+    let max_speed = if movement.roll_timer > 0.0 {
+        ROLL_SPEED
+    } else {
+        MAX_PLANAR_SPEED
+    };
+    let planar_velocity = planar_velocity.clamp_length_max(max_speed);
     transform.translation += planar_velocity * dt;
     clamp_to_arena(&mut transform.translation, &arena.0, 1.2);
     update_facing(&mut transform, &mut movement, desired_facing, dt);
 
-    let stride_scale = (planar_velocity.length() / MAX_PLANAR_SPEED).clamp(0.0, 1.0);
+    let stride_scale = if movement.roll_timer > 0.0 {
+        1.0
+    } else {
+        (planar_velocity.length() / MAX_PLANAR_SPEED).clamp(0.0, 1.0)
+    };
     movement.stride_phase = (movement.stride_phase + stride_scale * 8.0 * dt).rem_euclid(TAU);
 }
 
@@ -451,8 +473,7 @@ fn animate_player_pose(
     };
 
     let attack_pose = sample_attack_pose(combo, &defs);
-    let lateral_speed = movement.orbit_speed + movement.strafe_speed;
-    let planar_speed = Vec2::new(movement.forward_speed, lateral_speed).length();
+    let planar_speed = Vec2::new(movement.forward_speed, movement.orbit_speed).length();
     let move_blend = (planar_speed / MAX_PLANAR_SPEED).clamp(0.0, 1.0);
     let stride = movement.stride_phase.sin();
     let bob = (movement.stride_phase * 2.0).sin() * 0.05 * move_blend;
@@ -461,75 +482,121 @@ fn animate_player_pose(
     } else {
         0.0
     };
-    let strafe_factor = if planar_speed > 0.01 {
-        lateral_speed / planar_speed
+    let orbit_factor = if planar_speed > 0.01 {
+        movement.orbit_speed / planar_speed
     } else {
         0.0
     };
     let turn_lean = (movement.turn_speed / MAX_VISUAL_TURN_SPEED).clamp(-1.0, 1.0) * 0.16;
-    let strafe_lean =
-        (-lateral_speed / (MAX_ORBIT_SPEED + MAX_STRAFE_SPEED).max(0.1)).clamp(-1.0, 1.0) * 0.12;
+    let orbit_lean = (-movement.orbit_speed / MAX_ORBIT_SPEED).clamp(-1.0, 1.0) * 0.12;
     let forward_phase = if forward_factor < -0.2 { -0.6 } else { 1.0 };
     let leg_swing = stride * 0.75 * move_blend * forward_phase;
     let arm_swing = stride * 0.45 * move_blend * forward_phase;
-    let strafe_step = stride * 0.22 * move_blend * strafe_factor;
+    let orbit_step = stride * 0.22 * move_blend * orbit_factor;
+    let roll_progress = 1.0 - (movement.roll_timer / ROLL_DURATION).clamp(0.0, 1.0);
+    let roll_blend = if movement.roll_timer > 0.0 {
+        (roll_progress * PI).sin().max(0.22)
+    } else {
+        0.0
+    };
+    let roll_dir = movement.roll_direction;
 
     for (part, rest, mut transform) in &mut part_q {
         let mut posed = rest.0.clone();
         match part {
             BodyPart::Torso => {
-                posed.translation.y += bob;
-                posed.rotation *= quat_xyz(-0.06 * move_blend, 0.0, -turn_lean + strafe_lean);
+                posed.translation.y += bob - 0.22 * roll_blend;
+                posed.rotation *= quat_xyz(
+                    -0.06 * move_blend + 0.46 * roll_blend,
+                    0.0,
+                    -turn_lean + orbit_lean - roll_dir * 0.58 * roll_blend,
+                );
                 posed.rotation *= attack_pose.torso;
             }
             BodyPart::Head => {
-                posed.translation.y += bob * 0.2;
-                posed.rotation *= quat_xyz(0.04 * move_blend, 0.0, strafe_lean * 0.3);
+                posed.translation.y += bob * 0.2 - 0.04 * roll_blend;
+                posed.rotation *= quat_xyz(
+                    0.04 * move_blend - 0.22 * roll_blend,
+                    0.0,
+                    orbit_lean * 0.3 + roll_dir * 0.18 * roll_blend,
+                );
                 posed.rotation *= attack_pose.head;
             }
             BodyPart::UpperArmLeft => {
-                posed.rotation *= quat_xyz(-arm_swing, 0.0, 0.18 - strafe_step * 0.4);
+                posed.rotation *= quat_xyz(
+                    -arm_swing - 0.58 * roll_blend,
+                    0.0,
+                    0.18 - orbit_step * 0.4 + 0.24 * roll_blend,
+                );
                 posed.rotation *= attack_pose.left_upper_arm;
             }
             BodyPart::LowerArmLeft => {
                 let bend = leg_swing.max(0.0) * 0.18;
-                posed.rotation *= quat_xyz(-bend, 0.0, -strafe_step * 0.2);
+                posed.rotation *= quat_xyz(-bend - 0.52 * roll_blend, 0.0, -orbit_step * 0.2);
                 posed.rotation *= attack_pose.left_lower_arm;
             }
             BodyPart::HandLeft => {
+                posed.rotation *= quat_xyz(0.18 * roll_blend, 0.0, 0.12 * roll_blend);
                 posed.rotation *= attack_pose.left_hand;
             }
             BodyPart::UpperArmRight => {
-                posed.rotation *= quat_xyz(arm_swing, 0.0, -0.18 - strafe_step * 0.4);
+                posed.rotation *= quat_xyz(
+                    arm_swing - 0.54 * roll_blend,
+                    0.0,
+                    -0.18 - orbit_step * 0.4 - 0.18 * roll_blend,
+                );
                 posed.rotation *= attack_pose.right_upper_arm;
             }
             BodyPart::LowerArmRight => {
                 let bend = (-leg_swing).max(0.0) * 0.18;
-                posed.rotation *= quat_xyz(-bend, 0.0, -strafe_step * 0.2);
+                posed.rotation *= quat_xyz(-bend - 0.46 * roll_blend, 0.0, -orbit_step * 0.2);
                 posed.rotation *= attack_pose.right_lower_arm;
             }
             BodyPart::HandRight => {
+                posed.rotation *= quat_xyz(0.12 * roll_blend, 0.0, -0.12 * roll_blend);
                 posed.rotation *= attack_pose.right_hand;
             }
             BodyPart::UpperLegLeft => {
-                posed.rotation *= quat_xyz(leg_swing, 0.0, -strafe_step);
+                posed.rotation *= quat_xyz(
+                    leg_swing + 0.34 * roll_blend,
+                    0.0,
+                    -orbit_step - roll_dir * 0.24 * roll_blend,
+                );
             }
             BodyPart::LowerLegLeft => {
-                posed.rotation *= quat_xyz((-leg_swing).max(0.0) * 0.55, 0.0, -strafe_step * 0.4);
+                posed.rotation *= quat_xyz(
+                    (-leg_swing).max(0.0) * 0.55 + 0.48 * roll_blend,
+                    0.0,
+                    -orbit_step * 0.4,
+                );
             }
             BodyPart::FootLeft => {
-                posed.rotation *= quat_xyz(-leg_swing * 0.3, 0.0, -strafe_step * 0.35);
+                posed.rotation *= quat_xyz(
+                    -leg_swing * 0.3 - 0.18 * roll_blend,
+                    0.0,
+                    -orbit_step * 0.35,
+                );
             }
             BodyPart::UpperLegRight => {
-                posed.rotation *= quat_xyz(-leg_swing, 0.0, -strafe_step);
+                posed.rotation *= quat_xyz(
+                    -leg_swing + 0.34 * roll_blend,
+                    0.0,
+                    -orbit_step - roll_dir * 0.24 * roll_blend,
+                );
             }
             BodyPart::LowerLegRight => {
-                posed.rotation *= quat_xyz(leg_swing.max(0.0) * 0.55, 0.0, -strafe_step * 0.4);
+                posed.rotation *= quat_xyz(
+                    leg_swing.max(0.0) * 0.55 + 0.48 * roll_blend,
+                    0.0,
+                    -orbit_step * 0.4,
+                );
             }
             BodyPart::FootRight => {
-                posed.rotation *= quat_xyz(leg_swing * 0.3, 0.0, -strafe_step * 0.35);
+                posed.rotation *=
+                    quat_xyz(leg_swing * 0.3 - 0.18 * roll_blend, 0.0, -orbit_step * 0.35);
             }
             BodyPart::WeaponSocket => {
+                posed.rotation *= quat_xyz(0.18 * roll_blend, 0.0, roll_dir * 0.12 * roll_blend);
                 posed.rotation *= attack_pose.weapon_socket;
             }
         }
@@ -550,6 +617,14 @@ fn nearest_target_position(
                 .partial_cmp(&player_position.distance_squared(*b))
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
+}
+
+fn start_roll(movement: &mut MovementState, direction: f32) {
+    movement.forward_speed = 0.0;
+    movement.orbit_speed = 0.0;
+    movement.roll_timer = ROLL_DURATION;
+    movement.roll_direction = direction.signum();
+    movement.roll_cooldown = ROLL_DURATION + ROLL_COOLDOWN;
 }
 
 fn update_facing(
